@@ -2,10 +2,10 @@
 
 **2021** · ROS 1 Noetic · Gazebo · Sahayak turtle-bot
 
-Keyboard teleoperation for the **Sahayak** turtle-bot, the four-wheel
-differential-drive platform used in the IvLabs simulation stack. All three nodes drive
-the robot the same way — by publishing `std_msgs/Float64` velocities to the four wheel
-controllers:
+Keyboard teleoperation for two ROS 1 robots: the **Sahayak** four-wheel
+differential-drive platform used in the IvLabs simulation stack, and the stock
+**turtlesim** for comparison. The Sahayak nodes drive it by publishing
+`std_msgs/Float64` velocities to the four wheel controllers:
 
 ```
 /joint1_vel_controller/command    right back
@@ -21,6 +21,7 @@ controllers:
 | **Teleop 1** | [`teleop/teleop_custom_keys.py`](teleop/teleop_custom_keys.py) | `teleopsahayak` | Chosen by the user at startup | ±2 | ±5 |
 | **Teleop 2** | [`teleop/teleop_wasd.py`](teleop/teleop_wasd.py) | `teleopsahayak` | Hard-coded **W / A / S / D** | ±2 | ±5 |
 | *earlier revision of 1* | [`teleop/teleopsahayak.py`](teleop/teleopsahayak.py) | `teleopsahayak` | Chosen by the user at startup | ±2 | ±2 |
+| **Teleop 3** | [`teleop/turtlesim_teleop.py`](teleop/turtlesim_teleop.py) | `turtlesim_teleop` | Hard-coded **W / A / S / D** | 2.0 m/s | 1.5 rad/s |
 
 `tests/` holds the harness and the ROS stub that execute these nodes without a ROS
 installation — see [Verification](#verification).
@@ -57,9 +58,28 @@ rather than coasting.
 | `d` | `-5, -5, -5, -5` | turn right |
 | any other | `0, 0, 0, 0` | stop, prints `Invalid input` |
 
-Both teleop variants were reconstructed from the original PDF source listings; the
+Both Sahayak variants were reconstructed from the original PDF source listings; the
 listings split some assignments across lines, and only that formatting damage has been
 repaired. The logic and velocities are as written.
+
+## Teleop 3 — turtlesim
+
+`turtlesim_teleop.py` is the counterpart for the stock ROS turtlesim. Where the Sahayak
+nodes push four `Float64` wheel velocities, a turtlesim robot listens on
+`/turtle1/cmd_vel` for a single `geometry_msgs/Twist`, so this node publishes
+`linear.x` and `angular.z` instead:
+
+| Key | Twist (linear.x, angular.z) | Motion |
+| --- | --- | --- |
+| `w` | `2.0, 0.0` | forward |
+| `s` | `-2.0, 0.0` | backward |
+| `a` | `0.0, 1.5` | turn left |
+| `d` | `0.0, -1.5` | turn right |
+| `q` | — | quit |
+| any other | `0.0, 0.0` | stop |
+
+It is included as the reference implementation of the same idea on a different robot,
+and it is checked by the same harness as the Sahayak nodes.
 
 ## Verification
 
@@ -72,11 +92,12 @@ python3 tests/verify.py
 ```
 
 `tests/harness.py` starts each node in a pseudo-terminal, types the keys, and reads back
-the messages it published. The three teleop scripts are checked against the tables above:
+the messages it published. All four teleop scripts are checked against the tables above,
+covering both message shapes — four `Float64` wheel velocities, and one `Twist`:
 
 ![Verification output](media/verification.png)
 
-All 12 key mappings match, 3 of 3 scripts pass, 0 failures.
+All 18 commands match, 4 of 4 scripts pass, 0 failures.
 
 ## Recording
 
