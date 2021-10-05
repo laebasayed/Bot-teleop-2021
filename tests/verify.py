@@ -1,9 +1,9 @@
 """
-Check that each teleoperation node publishes the velocities it documents.
+Check that each teleoperation node publishes the commands it documents.
 
-This runs the real node files - not a copy of their logic - against the ROS stub
-in tests/fake_ros, types the keys, and reads back every message the nodes
-published. No ROS installation is needed.
+The real node files are executed - not a copy of their logic - against the ROS
+stub in tests/fake_ros, typing the keys and reading back every message that was
+published. No ROS installation and no simulator are needed.
 
     python3 tests/verify.py
 """
@@ -13,31 +13,30 @@ import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
-from harness import ROOT, groups, run_node
+from harness import groups, run_node
 
-ZERO = (0, 0, 0, 0)
-
-
-def non_zero(grouped):
-    return [g for g in grouped if g != ZERO]
+JOINT_ZERO = (0, 0, 0, 0)
+TWIST_ZERO = (0.0, 0.0)
 
 
 CASES = [
     {
         "name": "Teleop 1 - user-defined keys",
         "script": "teleop/teleop_custom_keys.py",
-        "keys": ["f\n", "b\n", "r\n", "l\n", "q\n",
-                 "f", "b", "r", "l", "q"],
-        "settle": 6.0,
+        "keys": ["f\n", "b\n", "r\n", "l\n", "q\n", "f", "b", "r", "l"],
+        "settle": 5.0,
+        "group_size": 4,
+        "header": "published (rb, lb, rf, lf)",
         "expect": [(2, -2, 2, -2), (-2, 2, -2, 2), (-5, -5, -5, -5), (5, 5, 5, 5)],
         "describe": ["forward", "backward", "turn right", "turn left"],
     },
     {
         "name": "Teleop 1 - earlier revision",
         "script": "teleop/teleopsahayak.py",
-        "keys": ["f\n", "b\n", "r\n", "l\n", "q\n",
-                 "f", "b", "r", "l", "q"],
-        "settle": 6.0,
+        "keys": ["f\n", "b\n", "r\n", "l\n", "q\n", "f", "b", "r", "l"],
+        "settle": 5.0,
+        "group_size": 4,
+        "header": "published (rb, lb, rf, lf)",
         "expect": [(2, -2, 2, -2), (-2, 2, -2, 2), (-2, -2, -2, -2), (2, 2, 2, 2)],
         "describe": ["forward", "backward", "turn right", "turn left"],
     },
@@ -45,54 +44,75 @@ CASES = [
         "name": "Teleop 2 - hard-coded W/A/S/D",
         "script": "teleop/teleop_wasd.py",
         "keys": ["w", "s", "a", "d", "x"],
-        "settle": 7.0,
-        "expect": [(2, -2, 2, -2), (-2, 2, -2, 2), (5, 5, 5, 5), (-5, -5, -5, -5)],
-        "describe": ["w", "s", "a", "d"],
+        "settle": 6.0,
+        "group_size": 4,
+        "header": "published (rb, lb, rf, lf)",
+        "expect": [(2, -2, 2, -2), (-2, 2, -2, 2), (5, 5, 5, 5), (-5, -5, -5, -5), JOINT_ZERO],
+        "describe": ["w", "s", "a", "d", "other"],
+    },
+    {
+        "name": "Teleop 3 - turtlesim",
+        "script": "teleop/turtlesim_teleop.py",
+        "keys": ["w", "s", "a", "d", "x"],
+        "settle": 4.0,
+        "group_size": 1,
+        "header": "published (linear.x, angular.z)",
+        "expect": [(2.0, 0.0), (-2.0, 0.0), (0.0, 1.5), (0.0, -1.5), TWIST_ZERO],
+        "describe": ["w", "s", "a", "d", "other"],
     },
 ]
 
 
+def collect(case, events):
+    """Turn recorded publishes into one tuple per commanded motion."""
+    if case["group_size"] == 1:
+        values = [e["data"] for e in events if e.get("event") == "publish"]
+        return [tuple(v) if isinstance(v, list) else (v,) for v in values]
+    return groups(events, case["group_size"])
+
+
+def format_command(value):
+    return "(" + ", ".join(str(v) for v in value) + ")"
+
+
 def run_case(case):
     events, elapsed = run_node(case["script"], case["keys"], settle=case["settle"])
-    grouped = groups(events)
-    observed = non_zero(grouped)
-    expected = case["expect"]
-
+    observed = collect(case, events)
+    expected = case["expect"][:len(case["describe"])]
     got = observed[:len(expected)]
-    ok = got == expected
     return {
         "case": case,
-        "ok": ok,
         "got": got,
         "expected": expected,
-        "moves": len(observed),
+        "ok": got == expected,
         "elapsed": elapsed,
-        "saw_zero": ZERO in grouped,
     }
 
 
 def main():
     results = [run_case(case) for case in CASES]
 
-    print("Sahayak teleoperation - published wheel velocities")
-    print("node script checked directly, ROS stubbed, no simulation required")
+    print("Teleoperation nodes - commands published when keys are pressed")
+    print("node scripts run directly against a stubbed ROS, no simulator required")
     print()
-    print("  %-32s %-14s %-26s %s" % ("node", "key", "published (rb, lb, rf, lf)", "result"))
-    print("  " + "-" * 84)
 
     failures = 0
     for result in results:
         case = result["case"]
-        for label, expected in zip(case["describe"], result["expected"]):
-            actual = result["got"][case["describe"].index(label)] \
-                if case["describe"].index(label) < len(result["got"]) else None
-            status = "ok" if actual == expected else "MISMATCH"
-            if actual != expected:
+        print("  %s  (%s)" % (case["name"], case["script"]))
+        print("    %-10s %-30s %s" % ("key", case["header"], "result"))
+        print("    " + "-" * 60)
+        for index, label in enumerate(case["describe"]):
+            expected = result["expected"][index]
+            actual = result["got"][index] if index < len(result["got"]) else None
+            ok = actual == expected
+            if not ok:
                 failures += 1
-            shown = ", ".join(str(v) for v in actual) if actual else "-"
-            print("  %-32s %-14s %-26s %s" % (case["script"], label, "(" + shown + ")", status))
+            shown = format_command(actual) if actual is not None else "-"
+            print("    %-10s %-30s %s" % (label, shown, "ok" if ok else "MISMATCH"))
         print()
 
+    print("  " + "-" * 60)
     for result in results:
         if result["ok"]:
             print("  PASS  %s" % result["case"]["name"])
@@ -102,8 +122,10 @@ def main():
             print("        expected %s" % (result["expected"],))
             print("        observed %s" % (result["got"],))
 
+    total = sum(len(r["case"]["describe"]) for r in results)
     print()
-    print("  %d case(s) checked, %d failure(s)" % (len(results), failures))
+    print("  %d commands checked across %d scripts, %d failure(s)"
+          % (total, len(results), failures))
     return 1 if failures else 0
 
 

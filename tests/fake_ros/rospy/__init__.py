@@ -69,10 +69,16 @@ class _Publisher(object):
         self.topic = topic
 
     def publish(self, message):
+        # A Twist command is recorded as (linear.x, angular.z); every other
+        # message type used here carries a single scalar.
+        if hasattr(message, "linear"):
+            data = [message.linear.x, message.angular.z]
+        else:
+            data = getattr(message, "data", None)
         _record({
             "event": "publish",
             "topic": self.topic,
-            "data": getattr(message, "data", None),
+            "data": data,
         })
 
     def unregister(self):
